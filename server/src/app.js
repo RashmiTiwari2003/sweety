@@ -1,8 +1,14 @@
+import cors from "cors";
 import express from "express";
 import { authRoutes, requireUser } from "./auth.js";
 import { readingRoutes } from "./readings.js";
 
-export function createApp(db, { jwtSecret, secureCookies = false } = {}) {
+export function createApp(db, {
+    jwtSecret,
+    secureCookies = false,
+    timeZone = "Asia/Kolkata",
+    clientOrigin = "http://localhost:5173"
+} = {}) {
     if (typeof jwtSecret !== "string" || Buffer.byteLength(jwtSecret) < 32) {
         throw new Error("Set JWT_SECRET to a random value of at least 32 bytes.");
     }
@@ -10,6 +16,10 @@ export function createApp(db, { jwtSecret, secureCookies = false } = {}) {
     const app = express();
 
     app.disable("x-powered-by");
+    app.use("/api", cors({
+        origin: new URL(clientOrigin).origin,
+        credentials: true
+    }));
     app.use(express.json({ limit: "16kb" }));
 
     app.use("/api", (request, response, next) => {
@@ -23,7 +33,7 @@ export function createApp(db, { jwtSecret, secureCookies = false } = {}) {
     });
 
     app.use("/api/auth", authRoutes(db, { jwtSecret, secureCookies }));
-    app.use("/api/readings", requireUser(db, jwtSecret), readingRoutes(db));
+    app.use("/api/readings", requireUser(db, jwtSecret), readingRoutes(db, timeZone));
 
     app.use((request, response) => {
         response.status(404).json({ message: "Route not found." });
