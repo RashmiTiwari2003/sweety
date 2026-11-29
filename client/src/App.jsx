@@ -5,6 +5,7 @@ import { api, useAuthCheckQuery, useLogoutMutation } from './api.js';
 import AuthForm from './AuthForm.jsx';
 
 const Readings = lazy(() => import('./Readings.jsx'));
+const MyDoctor = lazy(() => import('./MyDoctor.jsx'));
 const Reports = lazy(() => import('./Reports.jsx'));
 
 export default function App() {
@@ -14,6 +15,8 @@ export default function App() {
     const { currentData, error: sessionError, isFetching: checkingSession } = useAuthCheckQuery();
     const [logout, { isLoading: signingOut }] = useLogoutMutation();
     const user = sessionError?.status === 401 ? null : currentData?.user;
+    const isDoctor = user?.role === 'doctor';
+    const showReadingHistory = user && !isDoctor && view === 'readings';
     const message = error || (sessionError?.status !== 401 && sessionError?.data?.message);
 
     function handleLogin() {
@@ -56,20 +59,32 @@ export default function App() {
             </Box>
 
             <Box role="main" sx={user
-                ? { maxWidth: '76rem', mx: 'auto', pt: { xs: 1.5, sm: 2 }, pb: { xs: 3, sm: 5 }, px: 'clamp(1rem, 4vw, 2rem)' }
+                ? {
+                    maxWidth: '76rem', mx: 'auto', pt: { xs: 1.5, sm: 2 }, pb: { xs: 3, sm: 5 }, px: 'clamp(1rem, 4vw, 2rem)',
+                    ...(showReadingHistory && {
+                        display: { md: 'flex' }, flexDirection: 'column',
+                        height: { md: 'calc(100dvh - 4.5rem)' }, minHeight: { md: '32rem' }
+                    })
+                }
                 : { maxWidth: '32rem', mx: 'auto', pt: 'clamp(2.5rem, 10vh, 6rem)', px: 2, pb: 4 }}>
                 {message && <Alert icon={false} severity="error" sx={{ mb: 2 }}>{message}</Alert>}
                 {checkingSession && !user && <Typography color="text.secondary" role="status">Loading Sweety…</Typography>}
                 {user && (
                     <>
-                        <Box role="navigation" aria-label="Tracker" sx={{ display: 'flex', gap: 1, mb: 1.5 }}>
-                            <Button variant={view === 'readings' ? 'contained' : 'text'} aria-pressed={view === 'readings'}
-                                onClick={() => setView('readings')}>Readings</Button>
-                            <Button variant={view === 'reports' ? 'contained' : 'text'} aria-pressed={view === 'reports'}
-                                onClick={() => setView('reports')}>Reports</Button>
-                        </Box>
-                        <Suspense fallback={<Typography color="text.secondary" role="status">Loading {view}…</Typography>}>
-                            {view === 'readings' ? <Readings onUnauthorized={expireSession} /> : <Reports onUnauthorized={expireSession} />}
+                        {!isDoctor && (
+                            <Box role="navigation" aria-label="Tracker" sx={{ display: 'flex', gap: 1, mb: 1.5 }}>
+                                <Button variant={view === 'readings' ? 'contained' : 'text'} aria-pressed={view === 'readings'}
+                                    onClick={() => setView('readings')}>Readings</Button>
+                                <Button variant={view === 'reports' ? 'contained' : 'text'} aria-pressed={view === 'reports'}
+                                    onClick={() => setView('reports')}>Reports</Button>
+                                <Button variant={view === 'myDoctor' ? 'contained' : 'text'} aria-pressed={view === 'myDoctor'}
+                                    onClick={() => setView('myDoctor')}>My doctor</Button>
+                            </Box>
+                        )}
+                        <Suspense fallback={<Typography color="text.secondary" role="status">Loading…</Typography>}>
+                            {(isDoctor || view === 'reports') && <Reports onUnauthorized={expireSession} isDoctor={isDoctor} />}
+                            {!isDoctor && view === 'myDoctor' && <MyDoctor onUnauthorized={expireSession} />}
+                            {showReadingHistory && <Readings onUnauthorized={expireSession} />}
                         </Suspense>
                     </>
                 )}

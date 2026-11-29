@@ -1,4 +1,5 @@
 import { configureStore } from '@reduxjs/toolkit';
+import { setupListeners } from '@reduxjs/toolkit/query';
 import { Provider } from 'react-redux';
 import { createRoot } from 'react-dom/client';
 import { CssBaseline, ThemeProvider, createTheme } from '@mui/material';
@@ -10,6 +11,8 @@ const store = configureStore({
     middleware: (getDefaultMiddleware) => getDefaultMiddleware().concat(api.middleware),
     devTools: false
 });
+
+setupListeners(store.dispatch);
 
 const theme = createTheme({
     palette: {
@@ -34,6 +37,29 @@ const theme = createTheme({
         MuiLink: {
             styleOverrides: {
                 root: { fontWeight: 650, textUnderlineOffset: '.2em' }
+            }
+        },
+        MuiSelect: {
+            defaultProps: { MenuProps: { disableScrollLock: true } }
+        },
+        MuiMenu: {
+            styleOverrides: {
+                paper: {
+                    marginTop: '.3rem',
+                    border: '1px solid #dbe5df',
+                    borderRadius: '.65rem',
+                    boxShadow: '0 8px 24px #172c271a'
+                },
+                list: { padding: '.25rem' }
+            }
+        },
+        MuiMenuItem: {
+            styleOverrides: {
+                root: {
+                    borderRadius: '.4rem',
+                    minHeight: '2.5rem',
+                    '&.Mui-selected, &.Mui-selected:hover': { backgroundColor: '#e7f3ed', color: '#17604b' }
+                }
             }
         },
         MuiOutlinedInput: {

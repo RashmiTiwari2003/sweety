@@ -1,4 +1,4 @@
-import { randomBytes, randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import bcrypt from 'bcrypt';
 import { Router } from 'express';
 import jwt from 'jsonwebtoken';
@@ -50,13 +50,13 @@ function setTokenCookie(res, cookieName, type, userId, lifetime, jwtSecret, cook
     res.cookie(cookieName, token, { ...cookieOptions, maxAge: lifetime * 1000 });
 }
 
-export function authRoutes(db, { jwtSecret, secureCookies }) {
+export function authRoutes(db, { jwtSecret, secureCookies, doctorSignupCode }) {
     const router = Router();
     const cookieOptions = { httpOnly: true, sameSite: 'lax', secure: secureCookies };
     const refreshOptions = { ...cookieOptions, path: '/api/auth' };
 
     router.post('/register', async (req, res) => {
-        const { name, email, password } = req.body ?? {};
+        const { name, email, password, doctorInviteCode } = req.body ?? {};
         const normalizedName = typeof name === 'string' ? name.trim() : '';
         const normalizedEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
 
@@ -74,8 +74,21 @@ export function authRoutes(db, { jwtSecret, secureCookies }) {
             });
         }
 
+        let role = 'patient';
+
+        if (doctorInviteCode !== undefined) {
+            const supplied = typeof doctorInviteCode === 'string' ? Buffer.from(doctorInviteCode) : Buffer.alloc(0);
+            const expected = Buffer.from(doctorSignupCode || '');
+
+            if (!expected.length || supplied.length !== expected.length || !timingSafeEqual(supplied, expected)) {
+                return res.status(403).json({ message: 'The doctor invite code is invalid.' });
+            }
+
+            role = 'doctor';
+        }
+
         const hashedPassword = await bcrypt.hash(password, passwordCost);
-        const user = await createUser(db, normalizedName, normalizedEmail, hashedPassword);
+        const user = await createUser(db, normalizedName, normalizedEmail, hashedPassword, role);
 
         if (!user) {
             return res.status(409).json({ message: 'An account already uses this email.' });
@@ -104,7 +117,8 @@ export function authRoutes(db, { jwtSecret, secureCookies }) {
             user: {
                 id: user.id,
                 name: user.name,
-                email: user.email
+                email: user.email,
+                role: user.role
             }
         });
     });
@@ -144,6 +158,16 @@ export function requireUser(db, jwtSecret) {
         }
 
         req.user = user;
+        next();
+    };
+}
+
+export function requireRole(role) {
+    return (req, res, next) => {
+        if (req.user.role !== role) {
+            return res.status(403).json({ message: 'This account does not have access to this page.' });
+        }
+
         next();
     };
 }

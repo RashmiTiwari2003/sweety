@@ -25,6 +25,7 @@ services:
       CLIENT_ORIGIN: http://localhost:8080
       DATABASE_URL: postgresql://sweety@db:5432/sweety
       PGPASSWORD: ${POSTGRES_PASSWORD:-sweety-local}
+      DOCTOR_SIGNUP_CODE: ${DOCTOR_SIGNUP_CODE:-}
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
     ports:
       - "127.0.0.1:8080:5000"

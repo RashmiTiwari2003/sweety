@@ -1,4 +1,7 @@
 import { Router } from 'express';
+import {
+    isAssignedPatient, listAssignedPatients, findPatientDoctor, connectDoctor, disconnectDoctor
+} from '../db/users.js';
 import { createReading, deleteReading, listReadings, listReadingsByDateRange, listReadingsForReports, updateReading } from '../db/readings.js';
 
 const slots = {
@@ -219,7 +222,7 @@ export function reportRoutes(db, timeZone) {
             return res.status(400).json({ message: 'Date cannot be in the future.' });
         }
 
-        const reports = await getReports(db, req.user.id, date);
+        const reports = await getReports(db, req.reportUserId ?? req.user.id, date);
         res.json(reports);
     });
 
@@ -238,8 +241,73 @@ export function reportRoutes(db, timeZone) {
             return res.status(400).json({ message: 'Date cannot be in the future.' });
         }
 
-        const readings = await listReadingsByDateRange(db, req.user.id, from, to);
+        const readings = await listReadingsByDateRange(db, req.reportUserId ?? req.user.id, from, to);
         res.json({ from, to, trend: getTrend(readings) });
+    });
+
+    return router;
+}
+
+export function doctorRoutes(db, timeZone) {
+    const router = Router();
+
+    router.get('/patients', async (req, res) => {
+        const patients = await listAssignedPatients(db, req.user.id);
+        res.json({ patients });
+    });
+
+    router.use('/patients/:patientId/reports', async (req, res, next) => {
+        const patientId = getPositiveInteger(req.params.patientId);
+
+        if (!Number.isInteger(patientId) || patientId > 2147483647 || !await isAssignedPatient(db, req.user.id, patientId)) {
+            return res.status(404).json({ message: 'Patient not found.' });
+        }
+
+        req.reportUserId = patientId;
+        next();
+    }, reportRoutes(db, timeZone));
+
+    return router;
+}
+
+export function patientDoctorRoutes(db) {
+    const router = Router();
+
+    router.get('/doctor', async (req, res) => {
+        const doctor = await findPatientDoctor(db, req.user.id);
+        res.json({ doctor: doctor ?? null });
+    });
+
+    router.post('/doctor', async (req, res) => {
+        const { email } = req.body ?? {};
+        const address = typeof email === 'string' ? email.trim().toLowerCase() : '';
+
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address) || address.length > 254) {
+            return res.status(400).json({ message: 'Enter your doctor’s email address.' });
+        }
+
+        const result = await connectDoctor(db, req.user.id, address);
+        if (!result) {
+            return res.status(404).json({ message: 'No doctor account was found with this email.' });
+        }
+
+        const { connected, ...doctor } = result;
+        if (!connected) {
+            return res.status(409).json({ message: 'Disconnect your current doctor before choosing another.' });
+        }
+
+        res.json({ doctor });
+    });
+
+    router.delete('/doctor/:id', async (req, res) => {
+        const id = getPositiveInteger(req.params.id);
+
+        if (!Number.isInteger(id) || id > 2147483647) {
+            return res.status(400).json({ message: 'Invalid doctor ID.' });
+        }
+
+        await disconnectDoctor(db, req.user.id, id);
+        res.status(204).end();
     });
 
     return router;

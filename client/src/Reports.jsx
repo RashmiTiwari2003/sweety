@@ -1,11 +1,11 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
-import { Alert, Box, Button, Divider, Paper, Stack, Typography } from '@mui/material';
+import { Alert, Box, Button, Divider, MenuItem, Paper, Stack, TextField, Typography } from '@mui/material';
 import { AdapterDayjs } from '@mui/x-date-pickers/AdapterDayjs';
 import { DatePicker } from '@mui/x-date-pickers/DatePicker';
 import { LocalizationProvider } from '@mui/x-date-pickers/LocalizationProvider';
 import dayjs from 'dayjs';
 import { skipToken } from '@reduxjs/toolkit/query';
-import { useGetReportsQuery } from './api.js';
+import { useGetDoctorPatientsQuery, useGetReportsQuery } from './api.js';
 import { formatReadingDate, getToday, slots } from './Readings.jsx';
 
 const ReportTrend = lazy(() => import('./ReportTrend.jsx'));
@@ -48,25 +48,38 @@ function ReportCard({ title, report, children }) {
     );
 }
 
-export default function Reports({ onUnauthorized }) {
+export default function Reports({ onUnauthorized, isDoctor = false }) {
     const [date, setDate] = useState(getToday);
+    const [patientId, setPatientId] = useState('');
     const [dateError, setDateError] = useState(null);
     const today = getToday();
-    const { currentData: reports, isFetching: loading, error } = useGetReportsQuery(date || skipToken);
+    const { data: assigned, isLoading: loadingPatients, error: patientError } = useGetDoctorPatientsQuery(undefined, {
+        skip: !isDoctor,
+        refetchOnFocus: true,
+        refetchOnMountOrArgChange: true
+    });
+    const patients = assigned?.patients ?? [];
+    const selectedPatient = patients.find((patient) => String(patient.id) === patientId);
+    const canViewReports = !isDoctor || Boolean(selectedPatient);
+    const { currentData: reports, isFetching: loading, error } = useGetReportsQuery(
+        date && canViewReports ? { date, patientId: selectedPatient?.id } : skipToken,
+        { refetchOnMountOrArgChange: isDoctor }
+    );
 
     useEffect(() => {
-        if (error?.status === 401) onUnauthorized();
-    }, [error, onUnauthorized]);
+        if (error?.status === 401 || patientError?.status === 401) onUnauthorized();
+    }, [error, patientError, onUnauthorized]);
 
     return (
         <LocalizationProvider dateAdapter={AdapterDayjs}>
             <Box sx={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'flex-end', gap: 2, mb: '1.65rem' }}>
                 <Typography variant="h1" sx={{ fontSize: 'clamp(1.85rem, 4vw, 2.65rem)' }}>
-                    Glucose reports
+                    {isDoctor ? 'Patient reports' : 'Glucose reports'}
                 </Typography>
                 <Stack direction="row" spacing={1} alignItems="flex-start" sx={{ maxWidth: '100%' }}>
                     <DatePicker
                         label="Report date"
+                        disabled={!canViewReports}
                         format="DD MMM YYYY"
                         value={date ? dayjs(date) : null}
                         maxDate={dayjs(today)}
@@ -81,15 +94,30 @@ export default function Reports({ onUnauthorized }) {
                             helperText: dateError === 'maxDate' ? 'Date cannot be in the future.' : dateError ? 'Enter a valid date.' : undefined
                         } }}
                     />
-                    <Button variant="outlined" onClick={() => setDate(today)} disabled={date === today}>Today</Button>
+                    <Button variant="outlined" onClick={() => setDate(today)} disabled={!canViewReports || date === today}>Today</Button>
                 </Stack>
             </Box>
 
+            {isDoctor && (
+                <Stack spacing={1.5} sx={{ mb: 2, maxWidth: '24rem' }}>
+                    {loadingPatients && <Typography color="text.secondary" role="status">Loading patients…</Typography>}
+                    {patientError && <Alert icon={false} severity="error">{patientError.data?.message}</Alert>}
+                    {assigned && !patients.length && <Typography color="text.secondary">No patients have been assigned to you yet.</Typography>}
+                    {patients.length > 0 && (
+                        <TextField id="report-patient" select label="Patient" value={patientId}
+                            onChange={(event) => setPatientId(event.target.value)} size="small"
+                            slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true } }}>
+                            <MenuItem value="">Choose a patient</MenuItem>
+                            {patients.map((patient) => <MenuItem key={patient.id} value={String(patient.id)}>{patient.name}</MenuItem>)}
+                        </TextField>
+                    )}
+                </Stack>
+            )}
             {loading && <Typography color="text.secondary" role="status">Loading reports…</Typography>}
-            {!date && <Typography color="text.secondary">Choose a date to view your reports.</Typography>}
+            {canViewReports && !date && <Typography color="text.secondary">Choose a date to view your reports.</Typography>}
             {error && <Alert icon={false} severity="error">{error.data?.message}</Alert>}
 
-            {reports && !dateError && (
+            {reports && !dateError && !error && (
                 <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: 'repeat(3, minmax(0, 1fr))' }, gap: '1.25rem', alignItems: 'start' }}>
                     <ReportCard title="Daily" report={reports.daily}>
                         {reports.daily.readings.length > 0 && (
@@ -110,9 +138,11 @@ export default function Reports({ onUnauthorized }) {
                     <ReportCard title="Monthly" report={reports.monthly} />
                 </Box>
             )}
-            <Suspense fallback={<Typography color="text.secondary" role="status" sx={{ mt: 2 }}>Loading chart…</Typography>}>
-                <ReportTrend onUnauthorized={onUnauthorized} />
-            </Suspense>
+            {canViewReports && (
+                <Suspense fallback={<Typography color="text.secondary" role="status" sx={{ mt: 2 }}>Loading chart…</Typography>}>
+                    <ReportTrend key={selectedPatient?.id ?? 'self'} onUnauthorized={onUnauthorized} patientId={selectedPatient?.id} />
+                </Suspense>
+            )}
         </LocalizationProvider>
     );
 }

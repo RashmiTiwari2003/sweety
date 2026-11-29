@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Alert, Box, Button, IconButton, InputAdornment, Link, Paper, Stack, TextField, Typography } from '@mui/material';
+import { Alert, Box, Button, Checkbox, FormControlLabel, IconButton, InputAdornment, Link, Paper, Stack, TextField, Typography } from '@mui/material';
 import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined';
 import VisibilityOffOutlinedIcon from '@mui/icons-material/VisibilityOffOutlined';
 import { useLoginMutation, useSignupMutation } from './api.js';
@@ -8,6 +8,8 @@ const labelSx = { fontSize: '.94rem', fontWeight: 650 };
 
 export default function AuthForm({ onLogin }) {
     const [registering, setRegistering] = useState(false);
+    const [doctorAccount, setDoctorAccount] = useState(false);
+    const [inviteCode, setInviteCode] = useState('');
     const [form, setForm] = useState({ name: '', email: '', password: '' });
     const [showPassword, setShowPassword] = useState(false);
     const [login, { isLoading: signingIn }] = useLoginMutation();
@@ -23,6 +25,8 @@ export default function AuthForm({ onLogin }) {
 
     function changeMode() {
         setRegistering((prev) => !prev);
+        setDoctorAccount(false);
+        setInviteCode('');
         setForm((prev) => ({ ...prev, password: '' }));
         setShowPassword(false);
         setError('');
@@ -36,8 +40,10 @@ export default function AuthForm({ onLogin }) {
 
         try {
             if (registering) {
-                await signup(form).unwrap();
+                await signup(doctorAccount ? { ...form, doctorInviteCode: inviteCode } : form).unwrap();
                 setRegistering(false);
+                setDoctorAccount(false);
+                setInviteCode('');
                 setForm((prev) => ({ ...prev, password: '' }));
                 setShowPassword(false);
                 setNotice('Account created. Sign in to start tracking your readings.');
@@ -71,7 +77,7 @@ export default function AuthForm({ onLogin }) {
                 )}
                 <Stack sx={{ gap: '.42rem' }}>
                     <Typography component="label" htmlFor="auth-email" sx={labelSx}>Email</Typography>
-                    <TextField id="auth-email" name="email" type="email" autoComplete="email"
+                    <TextField id="auth-email" name="email" type="email" autoComplete={registering ? 'email' : 'username'}
                         value={form.email} onChange={changeField} required />
                 </Stack>
                 <Stack sx={{ gap: '.42rem' }}>
@@ -107,6 +113,20 @@ export default function AuthForm({ onLogin }) {
                     />
                 </Stack>
 
+                {registering && (
+                    <>
+                        <FormControlLabel
+                            label="Create a doctor account"
+                            control={<Checkbox checked={doctorAccount} onChange={(event) => setDoctorAccount(event.target.checked)} />}
+                            sx={{ alignSelf: 'flex-start' }}
+                        />
+                        {doctorAccount && (
+                            <TextField id="doctor-invite" label="Doctor invite code" type="password" value={inviteCode}
+                                onChange={(event) => setInviteCode(event.target.value)} required autoComplete="off"
+                                sx={{ '& .MuiInputLabel-root:not(.MuiInputLabel-shrink)': { transform: 'translate(.7rem, calc(1.4rem - 50%))' } }} />
+                        )}
+                    </>
+                )}
                 {error && <Alert icon={false} severity="error">{error}</Alert>}
                 <Button type="submit" variant="contained" disabled={busy}>
                     {busy ? 'Please wait…' : registering ? 'Create account' : 'Sign in'}

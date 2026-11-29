@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
-    Alert, Box, Button, Link, Paper, Stack, Table, TableBody, TableCell, TableContainer,
+    Alert, Box, Button, Link, MenuItem, Paper, Stack, Table, TableBody, TableCell, TableContainer,
     TableHead, TableRow, TextField, Typography
 } from '@mui/material';
 import { useAddReadingMutation, useDeleteReadingMutation, useGetReadingsQuery, useUpdateReadingMutation } from './api.js';
@@ -22,6 +22,8 @@ const dateInputFormat = new Intl.DateTimeFormat('sv-SE', {
 const dateDisplayFormat = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeZone: 'UTC' });
 const panelSx = { minWidth: 0, p: 'clamp(1rem, 3vw, 1.65rem)' };
 const labelSx = { fontSize: '.94rem', fontWeight: 650 };
+const pageSizes = [10, 15, 25, 50];
+const pageButtonSx = { '&[aria-disabled="true"]': { opacity: .5, cursor: 'default' } };
 const cellSx = { px: { xs: .5, sm: .9 }, py: 1.4, fontSize: '.9rem', borderColor: 'divider' };
 
 export function getToday() {
@@ -39,21 +41,32 @@ function emptyForm(date = getToday()) {
 export default function Readings({ onUnauthorized }) {
     const [form, setForm] = useState(emptyForm);
     const [editingId, setEditingId] = useState(null);
-    const [page, setPage] = useState(1);
+    const [{ page, limit }, setPagination] = useState({ page: 1, limit: 10 });
+    const historyTable = useRef(null);
     const [formError, setFormError] = useState('');
     const [deleteError, setDeleteError] = useState('');
     const [notice, setNotice] = useState('');
-    const { currentData: currentPage, isFetching: loading, error: queryError } = useGetReadingsQuery(page);
+    const { currentData: currentPage, isFetching: loading, error: queryError } = useGetReadingsQuery({ page, limit });
     const [addReading, { isLoading: adding }] = useAddReadingMutation();
     const [updateReading, { isLoading: updating }] = useUpdateReadingMutation();
     const [deleteReading, { isLoading: deleting }] = useDeleteReadingMutation();
     const busy = adding || updating || deleting;
     const listError = deleteError || queryError?.data?.message;
     const readings = currentPage?.readings ?? [];
+    const cannotGoBack = busy || loading || page === 1;
+    const cannotGoNext = busy || loading || !currentPage?.pagination.hasNext;
+
+    function setPage(nextPage) {
+        setPagination((prev) => ({ ...prev, page: nextPage }));
+    }
+
+    useLayoutEffect(() => {
+        if (historyTable.current) historyTable.current.scrollTop = 0;
+    }, [page, limit]);
 
     useEffect(() => {
         setDeleteError('');
-    }, [page]);
+    }, [page, limit]);
 
     useEffect(() => {
         if (queryError?.status === 401) onUnauthorized();
@@ -136,7 +149,7 @@ export default function Readings({ onUnauthorized }) {
     }
 
     return (
-        <>
+        <Box sx={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
             <Box sx={{ mb: '1.65rem' }}>
                 <Typography variant="h1" sx={{ fontSize: 'clamp(1.85rem, 4vw, 2.65rem)' }}>
                     Glucose readings
@@ -151,6 +164,8 @@ export default function Readings({ onUnauthorized }) {
                 display: 'grid',
                 gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: 'minmax(17rem, .72fr) minmax(0, 1.35fr)' },
                 alignItems: 'start',
+                flex: 1,
+                minHeight: 0,
                 gap: '1.25rem'
             }}>
                 <Paper variant="outlined" sx={panelSx}>
@@ -162,11 +177,10 @@ export default function Readings({ onUnauthorized }) {
                                 onChange={changeField} disabled={busy} slotProps={{ htmlInput: { max: getToday() } }} />
                         </Stack>
                         <Stack sx={{ gap: '.42rem' }}>
-                            <Typography component="label" htmlFor="reading-slot" sx={labelSx}>Time slot</Typography>
-                            <TextField id="reading-slot" select name="slot" value={form.slot} onChange={changeField}
-                                disabled={busy} slotProps={{ select: { native: true } }}>
+                            <TextField id="reading-slot" label="Time slot" select name="slot"
+                                value={form.slot} onChange={changeField} disabled={busy}>
                                 {Object.entries(slots).map(([value, label]) => (
-                                    <option key={value} value={value}>{label}</option>
+                                    <MenuItem key={value} value={value}>{label}</MenuItem>
                                 ))}
                             </TextField>
                         </Stack>
@@ -191,62 +205,77 @@ export default function Readings({ onUnauthorized }) {
                     </Box>
                 </Paper>
 
-                <Paper variant="outlined" sx={panelSx} aria-busy={loading}>
+                <Paper variant="outlined" sx={{ ...panelSx, display: 'flex', flexDirection: 'column',
+                    height: { xs: 'min(70dvh, 36rem)', md: '100%' }, minHeight: '17rem' }}>
                     <Typography variant="h2">Reading history</Typography>
-                    {listError && <Alert icon={false} severity="error" sx={{ mt: '.9rem' }}>{listError}</Alert>}
-                    {loading && <Typography color="text.secondary" sx={{ mt: '.9rem' }} role="status">Loading readings…</Typography>}
-                    {!loading && !listError && !readings.length && (
-                        <Typography color="text.secondary" sx={{ mt: 2, p: '1.25rem', bgcolor: 'background.default', borderRadius: '.55rem' }}>
-                            {page === 1 ? 'Your readings will appear here once you add one.' : 'There are no readings on this page.'}
-                        </Typography>
-                    )}
-                    {!loading && readings.length > 0 && (
-                        <TableContainer sx={{ mt: '.75rem' }}>
-                            <Table size="small">
-                                <TableHead>
-                                    <TableRow>
-                                        {['Date', 'Time slot', 'mg/dl', 'Actions'].map((column) => (
-                                            <TableCell key={column} sx={{ ...cellSx, fontWeight: 650, color: 'text.secondary' }}>
-                                                {column}
-                                            </TableCell>
-                                        ))}
-                                    </TableRow>
-                                </TableHead>
-                                <TableBody sx={{ '& tr:last-child td': { borderBottom: 0 } }}>
-                                    {readings.map((reading) => (
-                                        <TableRow key={reading.id}>
-                                            <TableCell sx={cellSx}>
-                                                {formatReadingDate(reading.date)}
-                                            </TableCell>
-                                            <TableCell sx={cellSx}>{slots[reading.slot]}</TableCell>
-                                            <TableCell sx={{ ...cellSx, fontWeight: 750, fontVariantNumeric: 'tabular-nums' }}>
-                                                {reading.value}
-                                            </TableCell>
-                                            <TableCell sx={cellSx}>
-                                                <Stack direction={{ xs: 'column', sm: 'row' }} spacing={{ xs: 0, sm: 1.4 }} alignItems="flex-start">
-                                                    <Link component="button" type="button" onClick={() => edit(reading)} disabled={busy}>Edit</Link>
-                                                    <Link component="button" type="button" color="error.main" onClick={() => remove(reading)} disabled={busy}>Delete</Link>
-                                                </Stack>
-                                            </TableCell>
-                                        </TableRow>
+                    {listError && <Alert icon={false} severity="error" sx={{ mt: 1 }}>{listError}</Alert>}
+                    <TableContainer ref={historyTable} role="region" aria-label="Reading history table" tabIndex={0}
+                        aria-busy={loading} sx={{ flex: 1, minHeight: 0, mt: 1, overflow: 'auto',
+                            overscrollBehavior: 'contain', overflowAnchor: 'none', scrollbarGutter: 'stable' }}>
+                        <Table size="small" stickyHeader>
+                            <TableHead>
+                                <TableRow>
+                                    {['Date', 'Time slot', 'mg/dl', 'Actions'].map((column) => (
+                                        <TableCell key={column} sx={{ ...cellSx, fontWeight: 650, color: 'text.secondary',
+                                            bgcolor: 'background.paper' }}>
+                                            {column}
+                                        </TableCell>
                                     ))}
-                                </TableBody>
-                            </Table>
-                        </TableContainer>
-                    )}
-                    {!loading && (page > 1 || currentPage?.pagination.hasNext) && (
-                        <Box role="navigation" aria-label="Reading pages" sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, borderTop: 1, borderColor: 'divider', mt: 2, pt: 2 }}>
-                            <Button variant="outlined" onClick={() => setPage(page - 1)} disabled={busy || page === 1}>
+                                </TableRow>
+                            </TableHead>
+                            <TableBody sx={{ '& tr:last-child td': { borderBottom: 0 } }}>
+                                {readings.map((reading) => (
+                                    <TableRow key={reading.id}>
+                                        <TableCell sx={cellSx}>{formatReadingDate(reading.date)}</TableCell>
+                                        <TableCell sx={cellSx}>{slots[reading.slot]}</TableCell>
+                                        <TableCell sx={{ ...cellSx, fontWeight: 750, fontVariantNumeric: 'tabular-nums' }}>
+                                            {reading.value}
+                                        </TableCell>
+                                        <TableCell sx={cellSx}>
+                                            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={{ xs: 0, sm: 1.4 }} alignItems="flex-start">
+                                                <Link component="button" type="button" onClick={() => edit(reading)} disabled={busy || loading}>Edit</Link>
+                                                <Link component="button" type="button" color="error.main"
+                                                    onClick={() => remove(reading)} disabled={busy || loading}>Delete</Link>
+                                            </Stack>
+                                        </TableCell>
+                                    </TableRow>
+                                ))}
+                                {!readings.length && (
+                                    <TableRow>
+                                        <TableCell colSpan={4} sx={{ pt: 2, color: 'text.secondary' }}>
+                                            {loading ? (
+                                                <Typography role="status">Loading readings…</Typography>
+                                            ) : !listError && (page === 1
+                                                ? 'Your readings will appear here once you add one.'
+                                                : 'There are no readings on this page.')}
+                                        </TableCell>
+                                    </TableRow>
+                                )}
+                            </TableBody>
+                        </Table>
+                    </TableContainer>
+                    <Stack role="navigation" aria-label="Reading pages" direction="row" useFlexGap flexWrap="wrap"
+                        alignItems="center" justifyContent="space-between" gap={1}
+                        sx={{ borderTop: 1, borderColor: 'divider', pt: 1.5, mt: 1, flexShrink: 0 }}>
+                        <TextField id="reading-page-size" label="Rows per page" select size="small" value={limit}
+                            onChange={(event) => setPagination({ page: 1, limit: Number(event.target.value) })}
+                            sx={{ minWidth: 120 }}>
+                            {pageSizes.map((size) => <MenuItem key={size} value={size}>{size}</MenuItem>)}
+                        </TextField>
+                        <Stack direction="row" spacing={1} alignItems="center">
+                            <Button variant="outlined" size="small" sx={pageButtonSx} aria-disabled={cannotGoBack}
+                                onClick={() => { if (!cannotGoBack) setPage(page - 1); }}>
                                 Previous
                             </Button>
-                            <Typography color="text.secondary">Page {page}</Typography>
-                            <Button variant="outlined" onClick={() => setPage(page + 1)} disabled={busy || !currentPage?.pagination.hasNext}>
+                            <Typography color="text.secondary" variant="body2" aria-live="polite">Page {page}</Typography>
+                            <Button variant="outlined" size="small" sx={pageButtonSx} aria-disabled={cannotGoNext}
+                                onClick={() => { if (!cannotGoNext) setPage(page + 1); }}>
                                 Next
                             </Button>
-                        </Box>
-                    )}
+                        </Stack>
+                    </Stack>
                 </Paper>
             </Box>
-        </>
+        </Box>
     );
 }

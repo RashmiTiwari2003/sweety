@@ -59,7 +59,7 @@ const baseQueryWithReauth = async (args, api, extraOptions) => {
 
 export const api = createApi({
     reducerPath: 'api',
-    tagTypes: ['Auth', 'Readings', 'Reports'],
+    tagTypes: ['Auth', 'Readings', 'Reports', 'PatientDoctor'],
     baseQuery: baseQueryWithReauth,
     endpoints: () => ({})
 });
@@ -88,7 +88,7 @@ const readingTags = (result, error) => error ? [] : ['Readings', 'Reports'];
 const readingsApi = api.injectEndpoints({
     endpoints: (builder) => ({
         getReadings: builder.query({
-            query: (page) => ({ url: '/readings', params: { page, limit: 20 } }),
+            query: ({ page, limit }) => ({ url: '/readings', params: { page, limit } }),
             providesTags: ['Readings']
         }),
         addReading: builder.mutation({
@@ -108,17 +108,44 @@ const readingsApi = api.injectEndpoints({
 
 const reportsApi = api.injectEndpoints({
     endpoints: (builder) => ({
+        getDoctorPatients: builder.query({
+            query: () => '/doctor/patients'
+        }),
         getReports: builder.query({
-            query: (date) => ({ url: '/reports', params: { date } }),
+            query: ({ date, patientId }) => ({
+                url: patientId ? `/doctor/patients/${patientId}/reports` : '/reports',
+                params: { date }
+            }),
             providesTags: ['Reports']
         }),
         getTrend: builder.query({
-            query: (range) => ({ url: '/reports/trend', params: range }),
+            query: ({ from, to, patientId }) => ({
+                url: patientId ? `/doctor/patients/${patientId}/reports/trend` : '/reports/trend',
+                params: { from, to }
+            }),
             providesTags: ['Reports']
         })
     })
 });
 
+const patientDoctorApi = api.injectEndpoints({
+    endpoints: (builder) => ({
+        getPatientDoctor: builder.query({
+            query: () => '/patient/doctor',
+            providesTags: ['PatientDoctor']
+        }),
+        connectDoctor: builder.mutation({
+            query: (email) => ({ url: '/patient/doctor', method: 'POST', body: { email } }),
+            invalidatesTags: (result, error) => error ? [] : ['PatientDoctor']
+        }),
+        disconnectDoctor: builder.mutation({
+            query: (id) => ({ url: `/patient/doctor/${id}`, method: 'DELETE' }),
+            invalidatesTags: (result, error) => error ? [] : ['PatientDoctor']
+        })
+    })
+});
+
+export const { useGetPatientDoctorQuery, useConnectDoctorMutation, useDisconnectDoctorMutation } = patientDoctorApi;
 export const { useLoginMutation, useSignupMutation, useLogoutMutation, useAuthCheckQuery } = authApi;
 export const { useGetReadingsQuery, useAddReadingMutation, useUpdateReadingMutation, useDeleteReadingMutation } = readingsApi;
-export const { useGetReportsQuery, useGetTrendQuery } = reportsApi;
+export const { useGetDoctorPatientsQuery, useGetReportsQuery, useGetTrendQuery } = reportsApi;

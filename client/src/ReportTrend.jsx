@@ -186,7 +186,7 @@ function TrendChart({ range, trend, highlight }) {
     );
 }
 
-export default function ReportTrend({ onUnauthorized }) {
+export default function ReportTrend({ onUnauthorized, patientId }) {
     const today = getToday();
     const [range, setRange] = useState(() => ({ from: `${today.slice(0, 7)}-01`, to: today }));
     const [periodDays, setPeriodDays] = useState(() => Number(today.slice(-2)));
@@ -197,8 +197,9 @@ export default function ReportTrend({ onUnauthorized }) {
     const [rangeError, setRangeError] = useState('');
     const [hoveredFlag, setHoveredFlag] = useState(null);
     const [focusedFlag, setFocusedFlag] = useState(null);
-    const { data: chart, isFetching: loading, error: queryError, refetch } = useGetTrendQuery(range);
+    const { data: chart, isFetching: loading, error: queryError, refetch } = useGetTrendQuery({ ...range, patientId }, { refetchOnMountOrArgChange: Boolean(patientId) });
     const error = rangeError || queryError?.data?.message;
+    const canViewChart = queryError?.status !== 404 && queryError?.status !== 403;
 
     useEffect(() => {
         if (queryError?.status === 401) onUnauthorized();
@@ -294,7 +295,7 @@ export default function ReportTrend({ onUnauthorized }) {
             </Stack>
 
             {error && <Alert severity="error" icon={false} sx={{ mt: 2 }}>{error}</Alert>}
-            {chart && !loading && (chart.from !== range.from || chart.to !== range.to) && (
+            {canViewChart && chart && !loading && (chart.from !== range.from || chart.to !== range.to) && (
                 <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
                     Showing {formatReadingDate(chart.from)} – {formatReadingDate(chart.to)}.
                 </Typography>
@@ -310,7 +311,7 @@ export default function ReportTrend({ onUnauthorized }) {
                         Loading chart…
                     </Typography>
                 )}
-                {chart?.trend.length > 0 ? (
+                {canViewChart && chart?.trend.length > 0 ? (
                     <Box sx={{ opacity: loading ? .55 : 1 }}>
                         <TrendChart range={chart} trend={chart.trend} highlight={hoveredFlag ?? focusedFlag} />
                         <FlagSummary trend={chart.trend} onHover={setHoveredFlag} onFocus={setFocusedFlag} />

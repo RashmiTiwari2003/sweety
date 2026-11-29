@@ -1,14 +1,15 @@
 import cors from "cors";
 import express from "express";
-import { authRoutes, requireUser } from "./auth.js";
-import { readingRoutes, reportRoutes } from "./readings.js";
+import { authRoutes, requireRole, requireUser } from "./auth.js";
+import { doctorRoutes, readingRoutes, reportRoutes, patientDoctorRoutes } from "./readings.js";
 
 export function createApp(db, {
     jwtSecret,
     secureCookies = false,
     timeZone = "Asia/Kolkata",
     clientOrigin = "http://localhost:5173",
-    clientDirectory
+    clientDirectory,
+    doctorSignupCode
 } = {}) {
     if (typeof jwtSecret !== "string" || Buffer.byteLength(jwtSecret) < 32) {
         throw new Error("Set JWT_SECRET to a random value of at least 32 bytes.");
@@ -33,9 +34,11 @@ export function createApp(db, {
         response.json({ status: "ok" });
     });
 
-    app.use("/api/auth", authRoutes(db, { jwtSecret, secureCookies }));
-    app.use("/api/readings", requireUser(db, jwtSecret), readingRoutes(db, timeZone));
-    app.use("/api/reports", requireUser(db, jwtSecret), reportRoutes(db, timeZone));
+    app.use("/api/auth", authRoutes(db, { jwtSecret, secureCookies, doctorSignupCode }));
+    app.use("/api/readings", requireUser(db, jwtSecret), requireRole("patient"), readingRoutes(db, timeZone));
+    app.use("/api/reports", requireUser(db, jwtSecret), requireRole("patient"), reportRoutes(db, timeZone));
+    app.use("/api/patient", requireUser(db, jwtSecret), requireRole("patient"), patientDoctorRoutes(db));
+    app.use("/api/doctor", requireUser(db, jwtSecret), requireRole("doctor"), doctorRoutes(db, timeZone));
 
     if (clientDirectory) {
         app.use(express.static(clientDirectory));
