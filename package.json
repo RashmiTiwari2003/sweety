@@ -11,7 +11,9 @@
     "dev:server": "node --env-file=.env server/src/index.js",
     "start": "node --env-file-if-exists=.env server/src/index.js",
     "dev:client": "vite --config client/vite.config.js",
-    "build:client": "vite build --config client/vite.config.js"
+    "build:client": "vite build --config client/vite.config.js",
+    "db:seed": "node --env-file-if-exists=.env server/db/seed.js",
+    "test": "node --env-file-if-exists=.env --test test/api.test.js"
   },
   "dependencies": {
     "@emotion/react": "^11.14.0",
