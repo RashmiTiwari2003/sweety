@@ -12,6 +12,10 @@ services:
       interval: 3s
       retries: 15
 
+  redis:
+    image: redis:8-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+
   app:
     build:
       context: .
@@ -20,10 +24,13 @@ services:
     depends_on:
       db:
         condition: service_healthy
+      redis:
+        condition: service_started
     environment:
       APP_TIME_ZONE: ${APP_TIME_ZONE:-Asia/Kolkata}
       CLIENT_ORIGIN: http://localhost:8080
       DATABASE_URL: postgresql://sweety@db:5432/sweety
+      REDIS_URL: redis://redis:6379
       PGPASSWORD: ${POSTGRES_PASSWORD:-sweety-local}
       DOCTOR_SIGNUP_CODE: ${DOCTOR_SIGNUP_CODE:-}
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}

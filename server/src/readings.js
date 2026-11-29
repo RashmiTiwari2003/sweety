@@ -65,7 +65,7 @@ function validateReading(body, today) {
     return null;
 }
 
-export function readingRoutes(db, timeZone) {
+export function readingRoutes(db, timeZone, reportCache) {
     const router = Router();
     const dateFormatter = createDateFormatter(timeZone);
 
@@ -112,6 +112,7 @@ export function readingRoutes(db, timeZone) {
         }
 
         const savedReading = await createReading(db, req.user.id, reading);
+        await reportCache.clear(req.user.id);
         res.status(201).json({ reading: savedReading });
     });
 
@@ -129,6 +130,7 @@ export function readingRoutes(db, timeZone) {
             return res.status(404).json({ message: 'Reading not found.' });
         }
 
+        await reportCache.clear(req.user.id);
         res.json({ reading: savedReading });
     });
 
@@ -139,6 +141,7 @@ export function readingRoutes(db, timeZone) {
             return res.status(404).json({ message: 'Reading not found.' });
         }
 
+        await reportCache.clear(req.user.id);
         res.status(204).end();
     });
 
@@ -206,7 +209,7 @@ export async function getReports(db, userId, date) {
     };
 }
 
-export function reportRoutes(db, timeZone) {
+export function reportRoutes(db, timeZone, reportCache) {
     const router = Router();
     const dateFormatter = createDateFormatter(timeZone);
 
@@ -222,7 +225,8 @@ export function reportRoutes(db, timeZone) {
             return res.status(400).json({ message: 'Date cannot be in the future.' });
         }
 
-        const reports = await getReports(db, req.reportUserId ?? req.user.id, date);
+        const userId = req.reportUserId ?? req.user.id;
+        const reports = await reportCache.get(userId, `summary:${date}`, () => getReports(db, userId, date));
         res.json(reports);
     });
 
@@ -241,14 +245,19 @@ export function reportRoutes(db, timeZone) {
             return res.status(400).json({ message: 'Date cannot be in the future.' });
         }
 
-        const readings = await listReadingsByDateRange(db, req.reportUserId ?? req.user.id, from, to);
-        res.json({ from, to, trend: getTrend(readings) });
+        const userId = req.reportUserId ?? req.user.id;
+        const report = await reportCache.get(userId, `trend:${from}:${to}`, async () => {
+            const readings = await listReadingsByDateRange(db, userId, from, to);
+            return { from, to, trend: getTrend(readings) };
+        });
+
+        res.json(report);
     });
 
     return router;
 }
 
-export function doctorRoutes(db, timeZone) {
+export function doctorRoutes(db, timeZone, reportCache) {
     const router = Router();
 
     router.get('/patients', async (req, res) => {
@@ -265,7 +274,7 @@ export function doctorRoutes(db, timeZone) {
 
         req.reportUserId = patientId;
         next();
-    }, reportRoutes(db, timeZone));
+    }, reportRoutes(db, timeZone, reportCache));
 
     return router;
 }
