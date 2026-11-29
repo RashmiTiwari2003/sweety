@@ -7,7 +7,8 @@ export function createApp(db, {
     jwtSecret,
     secureCookies = false,
     timeZone = "Asia/Kolkata",
-    clientOrigin = "http://localhost:5173"
+    clientOrigin = "http://localhost:5173",
+    clientDirectory
 } = {}) {
     if (typeof jwtSecret !== "string" || Buffer.byteLength(jwtSecret) < 32) {
         throw new Error("Set JWT_SECRET to a random value of at least 32 bytes.");
@@ -35,6 +36,10 @@ export function createApp(db, {
     app.use("/api/auth", authRoutes(db, { jwtSecret, secureCookies }));
     app.use("/api/readings", requireUser(db, jwtSecret), readingRoutes(db, timeZone));
     app.use("/api/reports", requireUser(db, jwtSecret), reportRoutes(db, timeZone));
+
+    if (clientDirectory) {
+        app.use(express.static(clientDirectory));
+    }
 
     app.use((request, response) => {
         response.status(404).json({ message: "Route not found." });

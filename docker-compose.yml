@@ -1,0 +1,33 @@
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: sweety
+      POSTGRES_USER: sweety
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-sweety-local}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "sweety", "-d", "sweety"]
+      interval: 3s
+      retries: 15
+
+  app:
+    build:
+      context: .
+      args:
+        APP_TIME_ZONE: ${APP_TIME_ZONE:-Asia/Kolkata}
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      APP_TIME_ZONE: ${APP_TIME_ZONE:-Asia/Kolkata}
+      CLIENT_ORIGIN: http://localhost:8080
+      DATABASE_URL: postgresql://sweety@db:5432/sweety
+      PGPASSWORD: ${POSTGRES_PASSWORD:-sweety-local}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
+    ports:
+      - "127.0.0.1:8080:5000"
+
+volumes:
+  postgres_data:

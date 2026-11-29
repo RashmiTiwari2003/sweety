@@ -7,7 +7,7 @@
     "node": ">=22.12.0"
   },
   "scripts": {
-    "db:setup": "node --env-file=.env server/db/setup.js",
+    "db:setup": "node --env-file-if-exists=.env server/db/setup.js",
     "dev:server": "node --env-file=.env server/src/index.js",
     "start": "node --env-file-if-exists=.env server/src/index.js",
     "dev:client": "vite --config client/vite.config.js",
