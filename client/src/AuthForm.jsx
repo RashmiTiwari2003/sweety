@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Alert, Box, Button, IconButton, InputAdornment, Link, Paper, Stack, TextField, Typography } from '@mui/material';
 import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined';
 import VisibilityOffOutlinedIcon from '@mui/icons-material/VisibilityOffOutlined';
-import { request } from './api.js';
+import { useLoginMutation, useSignupMutation } from './api.js';
 
 const labelSx = { fontSize: '.94rem', fontWeight: 650 };
 
@@ -10,7 +10,9 @@ export default function AuthForm({ onLogin }) {
     const [registering, setRegistering] = useState(false);
     const [form, setForm] = useState({ name: '', email: '', password: '' });
     const [showPassword, setShowPassword] = useState(false);
-    const [busy, setBusy] = useState(false);
+    const [login, { isLoading: signingIn }] = useLoginMutation();
+    const [signup, { isLoading: signingUp }] = useSignupMutation();
+    const busy = signingIn || signingUp;
     const [error, setError] = useState('');
     const [notice, setNotice] = useState('');
 
@@ -31,32 +33,21 @@ export default function AuthForm({ onLogin }) {
         event.preventDefault();
         setError('');
         setNotice('');
-        setBusy(true);
 
         try {
             if (registering) {
-                await request('/auth/register', {
-                    method: 'POST',
-                    body: form,
-                    auth: false
-                });
+                await signup(form).unwrap();
                 setRegistering(false);
                 setForm((prev) => ({ ...prev, password: '' }));
                 setShowPassword(false);
                 setNotice('Account created. Sign in to start tracking your readings.');
             } else {
                 const { email, password } = form;
-                const { user } = await request('/auth/login', {
-                    method: 'POST',
-                    body: { email, password },
-                    auth: false
-                });
-                onLogin(user);
+                await login({ email, password }).unwrap();
+                onLogin();
             }
         } catch (error) {
-            setError(error.message);
-        } finally {
-            setBusy(false);
+            setError(error.data?.message || 'Something went wrong. Please try again.');
         }
     }
 

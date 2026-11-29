@@ -3,9 +3,9 @@ import {
     Alert, Box, Button, Link, Paper, Stack, Table, TableBody, TableCell, TableContainer,
     TableHead, TableRow, TextField, Typography
 } from '@mui/material';
-import { request } from './api.js';
+import { useAddReadingMutation, useDeleteReadingMutation, useGetReadingsQuery, useUpdateReadingMutation } from './api.js';
 
-const slots = {
+export const slots = {
     morning: 'Morning (fasting)',
     after_breakfast: 'After breakfast',
     after_lunch: 'After lunch',
@@ -24,7 +24,15 @@ const panelSx = { minWidth: 0, p: 'clamp(1rem, 3vw, 1.65rem)' };
 const labelSx = { fontSize: '.94rem', fontWeight: 650 };
 const cellSx = { px: { xs: .5, sm: .9 }, py: 1.4, fontSize: '.9rem', borderColor: 'divider' };
 
-function emptyForm(date = dateInputFormat.format()) {
+export function getToday() {
+    return dateInputFormat.format();
+}
+
+export function formatReadingDate(date) {
+    return dateDisplayFormat.format(new Date(`${date}T00:00:00Z`));
+}
+
+function emptyForm(date = getToday()) {
     return { date, slot: 'morning', value: '' };
 }
 
@@ -32,44 +40,24 @@ export default function Readings({ onUnauthorized }) {
     const [form, setForm] = useState(emptyForm);
     const [editingId, setEditingId] = useState(null);
     const [page, setPage] = useState(1);
-    const [reload, setReload] = useState(0);
-    const [result, setResult] = useState(null);
-    const [loading, setLoading] = useState(true);
-    const [busy, setBusy] = useState(false);
     const [formError, setFormError] = useState('');
-    const [listError, setListError] = useState('');
+    const [deleteError, setDeleteError] = useState('');
     const [notice, setNotice] = useState('');
+    const { currentData: currentPage, isFetching: loading, error: queryError } = useGetReadingsQuery(page);
+    const [addReading, { isLoading: adding }] = useAddReadingMutation();
+    const [updateReading, { isLoading: updating }] = useUpdateReadingMutation();
+    const [deleteReading, { isLoading: deleting }] = useDeleteReadingMutation();
+    const busy = adding || updating || deleting;
+    const listError = deleteError || queryError?.data?.message;
+    const readings = currentPage?.readings ?? [];
 
     useEffect(() => {
-        let active = true;
-        setLoading(true);
-        setListError('');
+        setDeleteError('');
+    }, [page]);
 
-        request(`/readings?page=${page}&limit=20`)
-            .then((data) => {
-                if (active) {
-                    setResult(data);
-                }
-            })
-            .catch((error) => {
-                if (active) {
-                    if (error.status === 401) {
-                        onUnauthorized();
-                    } else {
-                        setListError(error.message);
-                    }
-                }
-            })
-            .finally(() => {
-                if (active) {
-                    setLoading(false);
-                }
-            });
-
-        return () => {
-            active = false;
-        };
-    }, [page, reload, onUnauthorized]);
+    useEffect(() => {
+        if (queryError?.status === 401) onUnauthorized();
+    }, [queryError, onUnauthorized]);
 
     function changeField(event) {
         const { name, value } = event.target;
@@ -93,15 +81,17 @@ export default function Readings({ onUnauthorized }) {
 
     async function save(event) {
         event.preventDefault();
-        setBusy(true);
         setFormError('');
         setNotice('');
 
         try {
-            await request(editingId ? `/readings/${editingId}` : '/readings', {
-                method: editingId ? 'PUT' : 'POST',
-                body: { ...form, value: form.value === '' ? null : Number(form.value) }
-            });
+            const body = { ...form, value: form.value === '' ? null : Number(form.value) };
+
+            if (editingId) {
+                await updateReading({ id: editingId, body }).unwrap();
+            } else {
+                await addReading(body).unwrap();
+            }
 
             setNotice(editingId ? 'Reading updated.' : 'Reading added.');
             setForm(emptyForm(form.date));
@@ -109,15 +99,12 @@ export default function Readings({ onUnauthorized }) {
             if (!editingId) {
                 setPage(1);
             }
-            setReload((count) => count + 1);
         } catch (error) {
             if (error.status === 401) {
                 onUnauthorized();
             } else {
-                setFormError(error.message);
+                setFormError(error.data?.message || 'Could not save the reading.');
             }
-        } finally {
-            setBusy(false);
         }
     }
 
@@ -126,34 +113,27 @@ export default function Readings({ onUnauthorized }) {
             return;
         }
 
-        setBusy(true);
-        setListError('');
+        setDeleteError('');
         setNotice('');
 
         try {
-            await request(`/readings/${reading.id}`, { method: 'DELETE' });
+            await deleteReading(reading.id).unwrap();
 
             if (editingId === reading.id) {
                 cancelEdit();
             }
-            if (page > 1 && result.readings.length === 1) {
+            if (page > 1 && readings.length === 1) {
                 setPage(page - 1);
             }
             setNotice('Reading deleted.');
-            setReload((count) => count + 1);
         } catch (error) {
             if (error.status === 401) {
                 onUnauthorized();
             } else {
-                setListError(error.message);
+                setDeleteError(error.data?.message || 'Could not delete the reading.');
             }
-        } finally {
-            setBusy(false);
         }
     }
-
-    const currentPage = result?.pagination.page === page ? result : null;
-    const readings = currentPage?.readings ?? [];
 
     return (
         <>
@@ -179,7 +159,7 @@ export default function Readings({ onUnauthorized }) {
                         <Stack sx={{ gap: '.42rem' }}>
                             <Typography component="label" htmlFor="reading-date" sx={labelSx}>Date</Typography>
                             <TextField id="reading-date" type="date" name="date" value={form.date}
-                                onChange={changeField} disabled={busy} slotProps={{ htmlInput: { max: dateInputFormat.format() } }} />
+                                onChange={changeField} disabled={busy} slotProps={{ htmlInput: { max: getToday() } }} />
                         </Stack>
                         <Stack sx={{ gap: '.42rem' }}>
                             <Typography component="label" htmlFor="reading-slot" sx={labelSx}>Time slot</Typography>
@@ -236,7 +216,7 @@ export default function Readings({ onUnauthorized }) {
                                     {readings.map((reading) => (
                                         <TableRow key={reading.id}>
                                             <TableCell sx={cellSx}>
-                                                {dateDisplayFormat.format(new Date(`${reading.date}T00:00:00Z`))}
+                                                {formatReadingDate(reading.date)}
                                             </TableCell>
                                             <TableCell sx={cellSx}>{slots[reading.slot]}</TableCell>
                                             <TableCell sx={{ ...cellSx, fontWeight: 750, fontVariantNumeric: 'tabular-nums' }}>

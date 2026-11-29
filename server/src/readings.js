@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { createReading, deleteReading, listReadings, updateReading } from '../db/readings.js';
+import { createReading, deleteReading, listReadings, listReadingsByDateRange, listReadingsForReports, updateReading } from '../db/readings.js';
 
 const slots = {
     morning: 'Morning (fasting)',
@@ -7,6 +7,7 @@ const slots = {
     after_lunch: 'After lunch',
     after_dinner: 'After dinner'
 };
+const slotOrder = Object.keys(slots);
 
 function getPositiveInteger(value) {
     if (typeof value !== 'string' || !/^[1-9]\d*$/.test(value)) {
@@ -17,7 +18,7 @@ function getPositiveInteger(value) {
     return Number.isSafeInteger(number) ? number : NaN;
 }
 
-function createDateFormatter(timeZone) {
+export function createDateFormatter(timeZone) {
     return new Intl.DateTimeFormat('sv-SE', {
         timeZone,
         year: 'numeric',
@@ -148,6 +149,97 @@ export function readingRoutes(db, timeZone) {
         res.status(409).json({
             message: `You already have ${article} ${slots[slot]} reading for this date.`
         });
+    });
+
+    return router;
+}
+
+function getSummary(readings, startDate, endDate) {
+    const values = readings.map(({ value }) => value);
+    const count = values.length;
+    const total = values.reduce((sum, value) => sum + value, 0);
+
+    return {
+        startDate,
+        endDate,
+        highest: count ? Math.max(...values) : null,
+        lowest: count ? Math.min(...values) : null,
+        average: count ? Math.round(total * 10 / count) / 10 : null,
+        count
+    };
+}
+
+function getTrend(readings) {
+    const trendByDate = new Map();
+
+    for (const { date, slot, value } of readings) {
+        const point = trendByDate.get(date) ?? { date };
+        point[slot] = value;
+        trendByDate.set(date, point);
+    }
+
+    return [...trendByDate.values()];
+}
+
+export async function getReports(db, userId, date) {
+    const readings = await listReadingsForReports(db, userId, date);
+    const monthStart = `${date.slice(0, 7)}-01`;
+    const previousMonth = new Date(`${monthStart}T00:00:00Z`);
+    previousMonth.setUTCDate(0);
+
+    const previousEnd = previousMonth.toISOString().slice(0, 10);
+    const previousStart = `${previousEnd.slice(0, 7)}-01`;
+    const dailyReadings = readings
+        .filter((reading) => reading.date === date)
+        .sort((a, b) => slotOrder.indexOf(a.slot) - slotOrder.indexOf(b.slot));
+    const monthToDate = readings.filter((reading) => reading.date >= monthStart);
+    const monthly = readings.filter((reading) => reading.date < monthStart);
+
+    return {
+        daily: { ...getSummary(dailyReadings, date, date), readings: dailyReadings },
+        monthToDate: getSummary(monthToDate, monthStart, date),
+        monthly: getSummary(monthly, previousStart, previousEnd),
+        trend: getTrend(monthToDate)
+    };
+}
+
+export function reportRoutes(db, timeZone) {
+    const router = Router();
+    const dateFormatter = createDateFormatter(timeZone);
+
+    router.get('/', async (req, res) => {
+        const today = dateFormatter.format();
+        const { date = today } = req.query;
+
+        if (!isValidDate(date)) {
+            return res.status(400).json({ message: 'Enter a valid date in YYYY-MM-DD format.' });
+        }
+
+        if (date > today) {
+            return res.status(400).json({ message: 'Date cannot be in the future.' });
+        }
+
+        const reports = await getReports(db, req.user.id, date);
+        res.json(reports);
+    });
+
+    router.get('/trend', async (req, res) => {
+        const { from, to } = req.query;
+
+        if (!isValidDate(from) || !isValidDate(to)) {
+            return res.status(400).json({ message: 'Enter valid From and To dates.' });
+        }
+
+        if (from > to) {
+            return res.status(400).json({ message: 'From date must be on or before the To date.' });
+        }
+
+        if (to > dateFormatter.format()) {
+            return res.status(400).json({ message: 'Date cannot be in the future.' });
+        }
+
+        const readings = await listReadingsByDateRange(db, req.user.id, from, to);
+        res.json({ from, to, trend: getTrend(readings) });
     });
 
     return router;

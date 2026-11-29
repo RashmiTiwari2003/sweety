@@ -1,7 +1,7 @@
 import cors from "cors";
 import express from "express";
 import { authRoutes, requireUser } from "./auth.js";
-import { readingRoutes } from "./readings.js";
+import { readingRoutes, reportRoutes } from "./readings.js";
 
 export function createApp(db, {
     jwtSecret,
@@ -34,6 +34,7 @@ export function createApp(db, {
 
     app.use("/api/auth", authRoutes(db, { jwtSecret, secureCookies }));
     app.use("/api/readings", requireUser(db, jwtSecret), readingRoutes(db, timeZone));
+    app.use("/api/reports", requireUser(db, jwtSecret), reportRoutes(db, timeZone));
 
     app.use((request, response) => {
         response.status(404).json({ message: "Route not found." });

@@ -1,47 +1,39 @@
-import { useCallback, useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useState } from 'react';
 import { Alert, Box, Button, Typography } from '@mui/material';
-import { request, signOut } from './api.js';
+import { useDispatch } from 'react-redux';
+import { api, useAuthCheckQuery, useLogoutMutation } from './api.js';
 import AuthForm from './AuthForm.jsx';
-import Readings from './Readings.jsx';
+
+const Readings = lazy(() => import('./Readings.jsx'));
+const Reports = lazy(() => import('./Reports.jsx'));
 
 export default function App() {
-    const [user, setUser] = useState(null);
-    const [checkingSession, setCheckingSession] = useState(true);
-    const [signingOut, setSigningOut] = useState(false);
+    const [view, setView] = useState('readings');
     const [error, setError] = useState('');
+    const dispatch = useDispatch();
+    const { currentData, error: sessionError, isFetching: checkingSession } = useAuthCheckQuery();
+    const [logout, { isLoading: signingOut }] = useLogoutMutation();
+    const user = sessionError?.status === 401 ? null : currentData?.user;
+    const message = error || (sessionError?.status !== 401 && sessionError?.data?.message);
 
-    useEffect(() => {
-        request('/auth/me')
-            .then(({ user }) => setUser(user))
-            .catch((error) => {
-                if (error.status !== 401) {
-                    setError(error.message);
-                }
-            })
-            .finally(() => setCheckingSession(false));
-    }, []);
-
-    function login(user) {
+    function handleLogin() {
+        setView('readings');
         setError('');
-        setUser(user);
     }
 
     const expireSession = useCallback(() => {
-        setUser(null);
+        dispatch(api.util.resetApiState());
         setError('Your session has expired. Sign in to continue.');
-    }, []);
+    }, [dispatch]);
 
-    async function logout() {
-        setSigningOut(true);
+    async function handleLogout() {
         setError('');
 
         try {
-            await signOut();
-            setUser(null);
+            await logout().unwrap();
+            dispatch(api.util.resetApiState());
         } catch (error) {
-            setError(error.message);
-        } finally {
-            setSigningOut(false);
+            setError(error.data?.message || 'Could not sign out. Please try again.');
         }
     }
 
@@ -55,7 +47,7 @@ export default function App() {
                     {user && (
                         <Box sx={{ display: 'flex', alignItems: 'center', gap: 'clamp(.6rem, 3vw, 1.1rem)', minWidth: 0 }}>
                             <Typography noWrap color="text.secondary">{user.name}</Typography>
-                            <Button variant="outlined" onClick={logout} disabled={signingOut} sx={{ flexShrink: 0 }}>
+                            <Button variant="outlined" onClick={handleLogout} disabled={signingOut} sx={{ flexShrink: 0 }}>
                                 {signingOut ? 'Signing out…' : 'Sign out'}
                             </Button>
                         </Box>
@@ -64,12 +56,24 @@ export default function App() {
             </Box>
 
             <Box role="main" sx={user
-                ? { maxWidth: '76rem', mx: 'auto', py: 'clamp(1.75rem, 5vw, 3.75rem)', px: 'clamp(1rem, 4vw, 2rem)' }
+                ? { maxWidth: '76rem', mx: 'auto', pt: { xs: 1.5, sm: 2 }, pb: { xs: 3, sm: 5 }, px: 'clamp(1rem, 4vw, 2rem)' }
                 : { maxWidth: '32rem', mx: 'auto', pt: 'clamp(2.5rem, 10vh, 6rem)', px: 2, pb: 4 }}>
-                {error && <Alert icon={false} severity="error" sx={{ mb: 2 }}>{error}</Alert>}
-                {checkingSession && <Typography color="text.secondary" role="status">Loading Sweety…</Typography>}
-                {!checkingSession && user && <Readings onUnauthorized={expireSession} />}
-                {!checkingSession && !user && <AuthForm onLogin={login} />}
+                {message && <Alert icon={false} severity="error" sx={{ mb: 2 }}>{message}</Alert>}
+                {checkingSession && !user && <Typography color="text.secondary" role="status">Loading Sweety…</Typography>}
+                {user && (
+                    <>
+                        <Box role="navigation" aria-label="Tracker" sx={{ display: 'flex', gap: 1, mb: 1.5 }}>
+                            <Button variant={view === 'readings' ? 'contained' : 'text'} aria-pressed={view === 'readings'}
+                                onClick={() => setView('readings')}>Readings</Button>
+                            <Button variant={view === 'reports' ? 'contained' : 'text'} aria-pressed={view === 'reports'}
+                                onClick={() => setView('reports')}>Reports</Button>
+                        </Box>
+                        <Suspense fallback={<Typography color="text.secondary" role="status">Loading {view}…</Typography>}>
+                            {view === 'readings' ? <Readings onUnauthorized={expireSession} /> : <Reports onUnauthorized={expireSession} />}
+                        </Suspense>
+                    </>
+                )}
+                {!checkingSession && !user && <AuthForm onLogin={handleLogin} />}
             </Box>
         </>
     );
