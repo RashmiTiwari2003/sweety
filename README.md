@@ -100,7 +100,7 @@ To include the Redis test, set TEST_REDIS_URL to a separate Redis database, for 
 
 Notes
 
-Dates use APP_TIME_ZONE, which defaults to Asia/Kolkata. Redis keeps reports and chart data for up to five minutes. Adding, editing or deleting a reading clears that patient's cache.
+Dates use APP_TIME_ZONE, which defaults to Asia/Kolkata. Redis keeps reports and chart data for up to 15 minutes. Adding, editing or deleting a reading clears that patient's cache.
 
 With more time, I would use single-use doctor invites tied to a specific email address. Each invite would expire, and doctors would verify their email before activating their account.
 I'd also send doctors a morning email with a summary of the previous day's readings for their assigned patients. I'd add separate alerts for readings above or below limits set by the doctor.

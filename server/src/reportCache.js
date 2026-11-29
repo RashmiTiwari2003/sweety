@@ -1,6 +1,6 @@
 import { createClient } from 'redis';
 
-const reportLifetime = 300;
+const reportLifetime = 15 * 60;
 
 function reportKey(userId) {
     return `sweety:reports:v1:${userId}`;
